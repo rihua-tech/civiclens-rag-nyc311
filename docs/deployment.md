@@ -1,110 +1,187 @@
-# Render and Vercel Deployment Proof
+# Render and Vercel Deployment Guide
 
 > **NON-PRODUCTION PORTFOLIO DEMO**
 >
-> A live, dated Render smoke test passed on 2026-08-23 UTC. This is deployment
-> proof for a time-limited portfolio demo, not a production availability or
-> reliability commitment.
+> This guide describes the hosted configuration checked into `render.yaml`, the
+> Vercel frontend setup, and the externally managed database. It makes no
+> uptime, latency, availability, cost, or SLA commitment.
 >
-> Final Issue 19 browser-to-backend validation was recorded on 2026-08-26 UTC
-> against the Vercel frontend and Render API documented below.
+> **The hosted configuration has not been evaluated.** It differs from the
+> configuration measured in the
+> [November 2026 P0 evaluation](evaluation-p0-report.md) (see
+> [Hosted runtime versus the evaluated benchmark](#hosted-runtime-versus-the-evaluated-benchmark)).
+> No benchmark number in this repository, in the README, or in the homepage
+> Evaluation Proof section is a measurement of the hosted deployment.
 
-## Purpose and target
-
-Issue 19 adds a Vercel-hosted Next.js product UI to the existing Render
-deployment without changing the FastAPI or RAG boundaries:
+## Hosted topology
 
 ```text
 Browser
-  -> Vercel Next.js
-  -> Render FastAPI public contract
-  -> CivicLens orchestration
+  -> Vercel Next.js (product UI)
+  -> Render FastAPI public contract (civiclens-api)
+  -> CivicLens orchestration (direct mode)
   -> approved analytics or hybrid RAG
   -> externally managed Neon PostgreSQL + pgvector database
 ```
+
+| Component | Host | Plan | Deploy trigger | Defined in |
+|---|---|---|---|---|
+| Next.js product UI | Vercel | Not recorded in the repository | Vercel Git integration (see [Vercel frontend](#vercel-frontend)) | Vercel project settings; no `vercel.json` |
+| `civiclens-api` (FastAPI) | Render, Oregon, Docker | Paid `0.5c-512mb` | `autoDeployTrigger: "checksPass"` | `render.yaml` |
+| `civiclens-ui` (Streamlit) | Render, Oregon, Docker | Free | `autoDeployTrigger: "off"` | `render.yaml` |
+| PostgreSQL + pgvector | Neon, externally managed | Not managed by the Blueprint | Not applicable | `DATABASE_URL` in the Render Dashboard |
 
 Streamlit remains the separate engineering and debugging UI. Next.js contains
 no API proxy, provider client, database client, retrieval logic, or citation
 reconstruction.
 
-Render was selected for Docker-based web services, declarative Blueprints, and
-straightforward teardown. The current hosted database is Neon PostgreSQL with
-pgvector. The deployment uses Render Free services for dated portfolio proof.
-Their sufficiency for this bounded smoke test was validated; ongoing
-availability remains subject to Free-tier cold starts and platform limits.
+## Render Blueprint
 
-## Externally managed database assumption
+`render.yaml` defines exactly two top-level Docker web services and no
+`databases` block. Neither service sets a `branch`; Render uses the branch
+linked to each service. The services were originally created from the
+`issue-15-cloud-deployment` Blueprint branch and are now aligned with `main`.
+The services do not take ownership of the manually created Render Project or
+its `Demo` environment; they can be moved into it manually.
 
-The current hosted database is an externally managed Neon Free PostgreSQL
-instance in AWS US West 2 (Oregon) with pgvector enabled. The Blueprint
-deliberately contains no `databases` block and does not create, replace,
-resize, or otherwise manage that database. The previous Render PostgreSQL
-database remains outside the Blueprint and is retained as a rollback target.
+### `civiclens-api`
 
-`civiclens-api` declares `DATABASE_URL` with `sync: false`; its Neon Direct
-connection string is managed only in the Render Dashboard. Blueprint updates
-preserve the existing Dashboard value and do not prompt for it again. Never
-copy the URL or its credentials into Git, documentation, screenshots, or logs.
+| Setting | Value |
+|---|---|
+| `plan` | `0.5c-512mb` (paid). Changed from `free` on 2026-11-13 in commit `e46496a` (#58). |
+| `region` | `oregon` |
+| `dockerfilePath` / `dockerContext` | `./Dockerfile.api` / `.` |
+| `healthCheckPath` | `/health` |
+| `autoDeployTrigger` | `"checksPass"`. Changed from `"off"` on 2026-11-13 in commit `e8333d3` (#57). Render deploys new commits on the linked branch after their GitHub checks pass. |
+| `dockerCommand` | `/bin/sh scripts/render_start.sh` |
 
-The two web services are top-level Blueprint resources. They do not take
-ownership of the manually created Render Project or its `Demo` environment.
-After deployment, they can be moved into that project/environment manually if
-desired.
+The paid instance type is not a Render Free instance, so it is not subject to
+Free-tier idle spin-down. That is not an availability or response-time
+guarantee.
 
-## Blueprint services
+API environment variables declared in the Blueprint:
 
-### Source branch behavior
+| Variable | Blueprint value |
+|---|---|
+| `DATABASE_URL` | `sync: false` (Dashboard-managed secret) |
+| `VECTOR_STORE_PROVIDER` | `pgvector` |
+| `EMBEDDING_PROVIDER` | `deterministic` |
+| `EMBEDDING_MODEL` | `local-deterministic-1536` |
+| `EMBEDDING_DIMENSION` | `1536` |
+| `RETRIEVAL_MODE` | `hybrid` |
+| `RERANKING_ENABLED` | `false` |
+| `ANSWER_PROVIDER` | `openai` |
+| `OPENAI_API_KEY` | `sync: false` (Dashboard-managed secret) |
+| `USE_OPENAI_EMBEDDINGS` | `false` |
+| `OBSERVABILITY_ENABLED` | `false` |
+| `CIVICLENS_CORS_ALLOWED_ORIGINS` | `sync: false` (Dashboard-managed) |
+| `PORT` | `8000` |
 
-During the original live Blueprint creation, the Blueprint definition was selected from
-the `issue-15-cloud-deployment` branch. Although neither service sets a
-`branch` in `render.yaml`, Render linked both created services to that selected
-Blueprint branch. This was verified from the live service configuration and
-deploy logs. That records the original deployment state; the hosted services
-are now aligned with `main`.
+`sync: false` values are entered in the Render Dashboard and preserved by
+Blueprint syncs. Never copy the database URL, API key, or their credentials
+into Git, documentation, screenshots, or logs.
 
-`render.yaml` creates only:
+### `civiclens-ui`
 
-- `civiclens-api`: Free Docker web service built with `Dockerfile.api`, with
-  `/health` as its Render health check.
-- `civiclens-ui`: Free Docker web service built with `Dockerfile.ui`, with
-  `/_stcore/health` as its Render health check.
+| Setting | Value |
+|---|---|
+| `plan` | `free` |
+| `region` | `oregon` |
+| `dockerfilePath` / `dockerContext` | `./Dockerfile.ui` / `.` |
+| `healthCheckPath` | `/_stcore/health` |
+| `autoDeployTrigger` | `"off"` |
+| `CIVICLENS_API_BASE_URL` | `fromService` `civiclens-api` `RENDER_EXTERNAL_URL` |
+| `CIVICLENS_API_TIMEOUT_SECONDS` | `60` |
+| `PORT` | `8501` |
 
-Automatic deploys are disabled. The checked-in Blueprint aligns with the
-verified hosted runtime: deterministic `local-deterministic-1536` embeddings,
-the pgvector dense store, hybrid retrieval, and `ANSWER_PROVIDER=openai` for
-grounded RAG answer generation. OpenAI generation
-is constrained to retrieved evidence, and CivicLens validates citations before
-returning the public response. `ANSWER_PROVIDER` is the single source of truth;
-the removed `USE_OPENAI_ANSWERS` flag is not a runtime input.
-`CIVICLENS_CORS_ALLOWED_ORIGINS` remains a Blueprint `sync: false` value so the
-exact stable Vercel production origin is configured server-side rather than
-committed.
+The UI receives the API's generated HTTPS URL through `RENDER_EXTERNAL_URL`;
+no `onrender.com` hostname is hardcoded. Because the Streamlit service remains
+on the Free plan, it can spin down when idle, and its first request after idle
+can take longer than later requests.
 
-The UI receives the generated HTTPS API URL through the API service's
-`RENDER_EXTERNAL_URL`; no `onrender.com` hostname is hardcoded. Its request
-timeout is 60 seconds to accommodate Free-service cold starts.
+## Hosted runtime profile
 
-## Bootstrap strategy
+The Blueprint values above produce this hosted runtime:
 
-The API service uses exactly one initialization mechanism and gates API
-startup on its success:
+- **Embeddings:** the deterministic provider
+  (`src/embeddings/providers/deterministic.py`) with model
+  `local-deterministic-1536` and 1536 dimensions. It hashes tokens into a fixed
+  vector in-process; it is not a learned semantic embedding model, needs no
+  model download, and makes no embedding API calls. `USE_OPENAI_EMBEDDINGS` is
+  `false`.
+- **Dense store:** pgvector in the Neon PostgreSQL database.
+- **Retrieval:** hybrid retrieval (pgvector dense candidates plus PostgreSQL
+  full-text candidates fused with Reciprocal Rank Fusion). Reranking is
+  disabled.
+- **Answer generation:** `ANSWER_PROVIDER=openai`. The Blueprint does not set
+  `ANSWER_MODEL`, so the application default `gpt-4o-mini`
+  (`src/common/config.py`) applies unless an operator sets `ANSWER_MODEL` in
+  the Render Dashboard. Generation receives only retrieved evidence, and
+  CivicLens validates citations before returning the public response.
+  `ANSWER_PROVIDER` is the single source of truth; the removed
+  `USE_OPENAI_ANSWERS` flag is not a runtime input.
+- **Orchestration:** the Blueprint does not set `ORCHESTRATION_MODE`, so the
+  default `direct` mode applies.
+- **Observability:** disabled.
+- **CORS:** `CIVICLENS_CORS_ALLOWED_ORIGINS` holds the exact Vercel production
+  origin server-side. If it were unset, the application would allow only
+  `http://localhost:3000`.
+
+### Hosted runtime versus the evaluated benchmark
+
+| Setting | November 2026 benchmark (Hybrid + OpenAI) | Hosted demo |
+|---|---|---|
+| Embeddings | Sentence Transformers `all-MiniLM-L6-v2`, 384 dimensions | Deterministic `local-deterministic-1536`, 1536 dimensions |
+| Database | Local Docker Compose PostgreSQL + pgvector | Neon PostgreSQL + pgvector |
+| Retrieval | Hybrid, `k=5`, no reranking | Hybrid, no reranking, `top_k` per request |
+| Answer provider | OpenAI `gpt-4o-mini`, structured answers | OpenAI, default model `gpt-4o-mini` |
+| Evaluated | Yes: 24-question curated local fixture | **No** |
+
+The hosted configuration has not been evaluated. Because its embeddings
+differ from the benchmark's, hosted retrieval rankings and answers can differ
+from benchmark results. The P0 report's offline deterministic regression also
+used deterministic embeddings, but with in-memory cosine retrieval and
+deterministic answers, so it is not a hosted measurement either. Treat every
+published metric as local benchmark evidence only, not as hosted retrieval
+quality, answer quality, latency, or reliability.
+
+## Database
+
+The hosted database is an externally managed Neon PostgreSQL instance with
+pgvector enabled. At the Neon cutover (commit `2ac0a02`, "infra: align Render
+blueprint with Neon database") it was recorded as a Neon Free instance in AWS
+US West 2 (Oregon); the Neon plan and region are not stored in this
+repository.
+
+- The Blueprint contains no `databases` block and does not create, replace,
+  resize, or otherwise manage the database.
+- `civiclens-api` declares `DATABASE_URL` with `sync: false`; the Neon Direct
+  connection string is managed only in the Render Dashboard. Blueprint updates
+  preserve the existing value.
+- The previous Render PostgreSQL database remains outside the Blueprint as a
+  rollback target. Do not delete it during the rollback retention period.
+- Schema changes come from the ordered migrations in `sql/migrations/`:
+  `0001_issues_8_9_baseline.sql`, `0002_observability_and_feedback.sql`, and
+  `0003_bounded_orchestration_metadata.sql`.
+
+## Bootstrap and startup
+
+The API service uses one initialization mechanism and gates startup on its
+success:
 
 ```text
 dockerCommand: /bin/sh scripts/render_start.sh
 ```
 
-The small startup script runs `python -m scripts.bootstrap` and only then
-replaces itself with Uvicorn. Keeping the sequencing in a checked-in script
-avoids command-quoting ambiguity in Render's Docker command override.
+`scripts/render_start.sh` runs `python -m scripts.bootstrap` and only then
+replaces itself with Uvicorn on `${PORT:-8000}`. Keeping the sequencing in a
+checked-in script avoids command-quoting ambiguity in Render's Docker command
+override. A bootstrap failure keeps the API from claiming liveness or
+readiness. No `preDeployCommand` or `initialDeployHook` is configured; the
+first live Blueprint deploy did not run an `initialDeployHook`, which is why
+bootstrap moved into the start command.
 
-The first live Blueprint deploy did not execute its configured
-`initialDeployHook`: the service reached Live and started Uvicorn without any
-bootstrap, migration, ingestion, chunking, or embedding log entries. The
-startup command is therefore the reliable Free-service fallback. Bootstrap
-must complete before Uvicorn starts; a bootstrap failure keeps the API from
-claiming liveness or readiness. No paid `preDeployCommand` is used.
-
-The existing bootstrap remains unchanged and runs:
+Bootstrap runs:
 
 ```text
 ordered migrations -> manifest ingestion -> section-aware chunking
@@ -113,57 +190,87 @@ ordered migrations -> manifest ingestion -> section-aware chunking
 
 It uses stable IDs and upserts, does not reset the database, and never performs
 an automatic destructive reindex. An incompatible stored embedding profile
-fails clearly and requires explicit operator review. Historical migrations
-`0001` and `0002` remain unchanged; the current migration set also includes
-`0003_bounded_orchestration_metadata.sql`.
+fails clearly and requires explicit operator review.
 
-The command can run again on a deploy, restart, or Free-service cold start.
-That tradeoff is acceptable for this time-limited demo because migrations are
-version/checksum tracked and ingestion, chunking, and compatible embeddings use
-stable IDs and upserts. The command never requests destructive reindexing. An
-incompatible stored embedding profile still fails and requires explicit
-operator review.
+Bootstrap runs again on every API deploy and restart. Because the API deploys
+automatically after checks pass, every qualifying commit to the linked branch
+re-runs bootstrap. Files listed in `docs/knowledge/source-manifest.json`
+(including `README.md`) are part of the RAG corpus, so changes to them are
+re-ingested into the hosted database on the next API deploy.
 
 ## Health and readiness
 
-- During bootstrap, the FastAPI process may not yet be available. After
-  bootstrap succeeds, `scripts/render_start.sh` starts Uvicorn.
-- `GET /health` then checks only that the FastAPI process is alive.
+- During bootstrap, the FastAPI process is not yet available. After bootstrap
+  succeeds, `scripts/render_start.sh` starts Uvicorn.
+- `GET /health` checks only that the FastAPI process is alive. It is the Render
+  health check.
 - `GET /ready` checks the PostgreSQL schema, current manifest documents and
   chunks, embedding profile, and vector availability.
 
-After startup bootstrap succeeds and Uvicorn is running, `/ready` must return
-`200` to verify that the prepared RAG/PostgreSQL backend is ready before
-deployment proof is accepted.
+`/ready` must return `200` before a deployment is accepted as working.
 
-## Dated deployment evidence
+## Vercel frontend
 
-The following secret-free checks were completed against the existing
-`civiclens-rag-demo` Blueprint on 2026-08-23 UTC (2026-08-22 EDT):
+The Next.js app in `frontend/` is deployed through Vercel's Git integration.
+The repository has no `vercel.json`; build, root-directory, and ignored-build
+settings live in the Vercel project. GitHub deployment records show Vercel
+Production deployments for `main` commits, including commits that do not touch
+`frontend/` (for example `e46496a`, which changed only `render.yaml` and a
+test), and Preview deployments for pull-request branches.
+
+Configuration (see [frontend/README.md](../frontend/README.md)):
+
+1. Set `NEXT_PUBLIC_CIVICLENS_API_BASE_URL` to the Render FastAPI origin.
+2. Set `NEXT_PUBLIC_CIVICLENS_SITE_URL` to the exact stable Vercel production
+   HTTPS origin.
+3. Add that exact origin to the Render API's `CIVICLENS_CORS_ALLOWED_ORIGINS`.
+   No wildcard origin is used.
+4. Redeploy or restart FastAPI, then verify CORS preflight, RAG, analytics, and
+   safe abstention from the hosted browser.
+
+Both `NEXT_PUBLIC_*` values are public configuration, not credentials. The
+browser calls the FastAPI answer contract directly; do not add a Vercel route
+handler, Server Action, or server-side proxy for the answer path.
+
+The homepage Evaluation Proof section renders the version-controlled
+`frontend/data/eval-summary.json` snapshot at build/render time. Those values
+are local benchmark results, not hosted measurements.
+
+## Dated deployment evidence (historical)
+
+The checks below were recorded in August 2026, when both Render services ran
+on the Free plan and the API's automatic deploys were off. This repository
+records no separate hosted smoke test after the 2026-11-13 plan and
+deploy-trigger changes.
+
+### 2026-08-23 UTC Render smoke test
+
+Completed against the `civiclens-rag-demo` Blueprint on 2026-08-23 UTC
+(2026-08-22 EDT):
 
 - Validated application commit: `5596d90b68428b7a55133036830786c98b7be614`.
 - API: <https://civiclens-api-o8ap.onrender.com>.
 - Streamlit: <https://civiclens-ui.onrender.com>.
 - API `GET /health`: HTTP `200`, `{"status":"ok"}`.
 - API `GET /ready`: HTTP `200`, status `ready`.
-- Bootstrap: migrations `0001` and `0002` tracked as already applied on the
-  successful deployment; 7 documents, 87 current chunks, and 87 compatible
-  deterministic embeddings were stored in the existing PostgreSQL database.
-- Cited-answer smoke: `What does complaint_type mean?` returned
-  `route=rag`, `status=answered`, and two validated sources with stable chunk
-  IDs and source paths.
+- Bootstrap: migrations `0001` and `0002` tracked as already applied; 7
+  documents, 87 current chunks, and 87 compatible deterministic embeddings were
+  stored in the PostgreSQL database in use at that time.
+- Cited-answer smoke: `What does complaint_type mean?` returned `route=rag`,
+  `status=answered`, and two validated sources with stable chunk IDs and source
+  paths.
 - Safe-no-answer smoke: `Explain the orbital pineapple parking treaty.`
   returned `route=rag`, `status=abstained`, the normal safe answer text, and
   zero sources.
 - Browser-driven Streamlit smoke: the hosted UI submitted the supported
   question through FastAPI and rendered the answered route/status plus the
-  validated NYC 311 field-guide and RAG-design source metadata.
+  validated source metadata.
 
-The public response fields were limited to the provider-neutral answer
-contract. No retrieved chunk text, provider diagnostics, database URL,
-credentials, or raw provider payload appeared. OpenAI was disabled throughout.
+Public responses were limited to the provider-neutral answer contract. No
+retrieved chunk text, provider diagnostics, database URL, credentials, or raw
+provider payload appeared. OpenAI was disabled for this smoke test.
 
-## Issue 19 hosted deployment proof
+### 2026-08-26 UTC Issue 19 browser-to-backend proof
 
 - Frontend: <https://civiclens-rag-nyc311.vercel.app>
 - API: <https://civiclens-api-o8ap.onrender.com>
@@ -177,51 +284,44 @@ credentials, or raw provider payload appeared. OpenAI was disabled throughout.
   OpenAI answer provider through hybrid retrieval and rendered the grounded
   answer with CivicLens-validated citations and provenance.
 - Approved analytics: the hosted browser rendered an answered analytics result
-  from the existing deterministic allowlisted tools over checked-in sample CSV
-  outputs. No internal tool rows or unrestricted SQL interface were exposed.
-- Safe abstention: an unsupported question returned the normal abstained status,
-  safe answer text, and zero sources rather than a system error or fabricated
+  from the deterministic allowlisted tools over checked-in sample CSV outputs.
+  No internal tool rows or unrestricted SQL interface were exposed.
+- Safe abstention: an unsupported question returned the abstained status, safe
+  answer text, and zero sources rather than a system error or fabricated
   citation.
 
-Secret-free hosted evidence is preserved in the grounded RAG, analytics, and
-safe-abstention screenshots under `docs/screenshots/`. The browser request path
-remains Vercel Next.js directly to Render FastAPI, then CivicLens orchestration
-and Neon PostgreSQL + pgvector for hybrid RAG. Render Free instances may
-cold-start, so the first request can take longer than subsequent requests. This
-is a non-production portfolio deployment and carries no availability,
-reliability, or live NYC 311 service claim.
+Secret-free screenshots are in `docs/screenshots/`. These are functional smoke
+checks, not evaluation results.
 
 ## Manual Blueprint deployment
 
-1. Review the current `render.yaml` on the deployment branch or `main` before
-   syncing the Blueprint.
+1. Review the current `render.yaml` on `main` before syncing the Blueprint.
 2. In the Render Dashboard, open **Blueprints** and choose **New Blueprint
-   Instance**.
+   Instance** (or sync the existing Blueprint).
 3. Select the `civiclens-rag-nyc311` repository and the branch containing the
    reviewed `render.yaml`.
 4. Confirm Render detects the root `render.yaml`.
-5. Confirm the plan contains exactly two new Free web services,
-   `civiclens-api` and `civiclens-ui`.
-6. Confirm `DATABASE_URL` is declared with `sync: false`, the existing
-   Dashboard-managed Neon value is preserved, and no database resource appears
-   in the plan.
-7. Confirm both services are in Oregon and automatic deploys are disabled.
+5. Confirm the plan contains exactly two web services: `civiclens-api` on the
+   paid `0.5c-512mb` instance type and `civiclens-ui` on the Free plan.
+6. Confirm `DATABASE_URL`, `OPENAI_API_KEY`, and
+   `CIVICLENS_CORS_ALLOWED_ORIGINS` are `sync: false`, existing Dashboard values
+   are preserved, and no database resource appears in the plan.
+7. Confirm both services are in Oregon, `civiclens-api` uses
+   `autoDeployTrigger: "checksPass"`, and `civiclens-ui` has automatic deploys
+   off.
 8. Sync/deploy the Blueprint and inspect build, bootstrap, and runtime logs.
 9. Wait for `python -m scripts.bootstrap` to report successful migrations,
    ingestion, chunking, and embedding storage.
-10. Open the generated API URL and verify `/health`, then `/ready`.
-11. Open the generated Streamlit URL and verify that it can call the API.
-12. Only after readiness succeeds, run one cited-answer test and one safe
-    no-answer test and verify returned provenance.
-13. Save dated, secret-free screenshots or logs and the live URLs if the demo
-    will remain available.
-
-Do not delete the previous Render PostgreSQL database during the rollback
-retention period.
+10. Verify the API's `/health`, then `/ready`.
+11. Open the Streamlit URL and verify that it can call the API.
+12. After readiness succeeds, run one cited-answer test and one safe no-answer
+    test and verify returned provenance.
+13. Save dated, secret-free screenshots or logs if the demo will remain
+    available.
 
 ## Reproduction validation checklist
 
-Live proof requires all of the following:
+A hosted smoke check requires all of the following:
 
 - API `/health` returns `200`.
 - API `/ready` returns `200` after bootstrap.
@@ -236,41 +336,46 @@ Live proof requires all of the following:
 - No raw database URL, password, provider payload, or stack trace appears in
   public responses or captured evidence.
 
-The dated Issue 15 and Issue 19 checks above satisfy this checklist for the
-recorded non-production deployment.
+Passing this checklist shows the deployment works end to end. It does not
+evaluate hosted retrieval or answer quality.
 
-## Free-tier and cost assumptions
+## Plan and cost assumptions
 
-- Both web services use the Free plan. Under Render's current policy they spin
-  down after 15 minutes without inbound traffic, causing cold starts.
-- Free usage is subject to the workspace's runtime, bandwidth, and build-minute
-  allowances.
-- The externally managed Neon Free database is subject to its own service and
-  retention limits; verify current Neon policy before relying on it.
-- This design has no high availability, autoscaling, disaster recovery,
-  production secrets manager, authentication, or SLA.
-- Check the current Render pricing and Free-tier policy before deployment;
-  platform limits can change.
+- `civiclens-api` uses a paid Render instance type and is billed under the
+  Render workspace's plan. Check current Render pricing in the Dashboard; this
+  repository records no cost figures.
+- With `autoDeployTrigger: "checksPass"`, each commit to the linked branch that
+  passes checks builds and deploys the API, including documentation-only
+  commits, unless build filters are configured in the Render Dashboard.
+- `civiclens-ui` uses the Free plan and is subject to Free-tier idle spin-down
+  and workspace allowances.
+- OpenAI answer generation uses the Dashboard-managed `OPENAI_API_KEY` and is
+  billed to that OpenAI account.
+- The Neon database is subject to its own plan limits and retention policy;
+  verify current Neon policy before relying on it.
+- The design has no high availability, autoscaling, disaster recovery,
+  production secrets manager, authentication, rate limiting, or SLA.
 
 ## Shutdown and teardown
 
-For a time-limited proof, suspend or delete `civiclens-ui` and `civiclens-api`
-from Render after capturing dated evidence. Disabling automatic deploys avoids
-unplanned redeploys. Review workspace usage and spend limits in the Dashboard.
+Suspend or delete `civiclens-ui` and `civiclens-api` in Render when the demo is
+no longer needed, and review workspace usage and billing in the Dashboard.
+Setting the API's automatic deploys to off stops merges from triggering new
+deploys. The Vercel project can be paused or removed separately.
 
-The Neon database is an externally managed resource. Do not delete it as part
-of web-service teardown unless the owner separately decides that its data is
-no longer needed. Keep `DATABASE_URL` operator-managed and secret. Retain the
-previous Render PostgreSQL database until its rollback role is no longer
-required.
+The Neon database is externally managed. Do not delete it as part of
+web-service teardown unless the owner separately decides its data is no longer
+needed. Keep `DATABASE_URL` operator-managed and secret. Retain the previous
+Render PostgreSQL database until its rollback role is no longer required.
 
 ## Limitations
 
-- Free web services can cold-start and cannot receive private-network traffic;
-  the UI therefore uses the API's generated external HTTPS URL.
-- Bootstrap runs before each API process start, so Free-service cold starts can
+- The hosted configuration has not been evaluated and differs from the
+  benchmark configuration; no published metric describes hosted behavior.
+- The Free Streamlit service can spin down when idle and cannot receive
+  private-network traffic, so it uses the API's external HTTPS URL.
+- Bootstrap runs before each API process start, so API deploys and restarts
   take longer than a plain Uvicorn start.
-- The live URLs are time-limited evidence and may later be suspended or removed
-  under the documented teardown procedure.
+- The live URLs may later be suspended or removed under the teardown procedure.
 - This is a curated, bounded, non-production portfolio demo, not a production
-  NYC 311 service or a production reliability claim.
+  NYC 311 service, and makes no reliability or availability claim.
