@@ -24,7 +24,7 @@ This remains a non-production portfolio deployment. The paid API plan avoids int
 
 - **Traceable knowledge:** a version-controlled manifest validates normalized hashes, provenance, stable document IDs, and section-aware chunk IDs.
 - **Hybrid retrieval:** dense semantic and PostgreSQL full-text candidates are fused with deterministic Reciprocal Rank Fusion (RRF), with optional bounded reranking.
-- **Historical retrieval evidence:** in the approved August 2026 real-local comparison, hybrid search reached `0.8393` Recall@5 and `0.9286` expected-source retrieval on 14 retrieval-eligible questions.
+- **Local benchmark evidence (November 2026):** on a small curated 24-question fixture, the local Hybrid + OpenAI run reached `0.8393` (83.93%) Recall@5 on 14 retrieval-eligible questions, abstained on 6/6 unsupported questions, and produced 0/24 unsupported answers. The assessment is a conditional pass, and the hosted demo was not evaluated.
 - **Grounded and safe answers:** generation receives allowlisted evidence; application-owned validation rejects fabricated citations and safely abstains when evidence is insufficient.
 - **P0 abstention reliability:** structured abstention metrics, shared scope guards, citation-free refusals, and separate unsupported-answer checks improve evaluation integrity across direct and bounded LangGraph orchestration.
 - **Homepage evaluation proof:** the Next.js homepage renders reviewed local Hybrid + OpenAI metrics from a validated, version-controlled artifact, with an unavailable state for missing or invalid data and an explicit boundary from hosted performance.
@@ -103,33 +103,29 @@ PostgreSQL remains authoritative for document/chunk text, metadata, provenance, 
 
 ## Evaluation
 
-### Historical August 2026 baseline
+### November 2026 P0 evaluation
 
-The approved Issue 10 real-local Advanced RAG comparison used a **24-question curated fixture**, with **14 retrieval-eligible questions**, section-level relevance, PostgreSQL/pgvector, and cached local models. These published August 2026 results use the earlier metric definition and were not rerun as the P0 pre-fix environment.
+The [P0 evaluation report](docs/evaluation-p0-report.md) is the single source for current metrics. It uses structured `answer_status`, abstention recall, false-abstention rate, citation-free abstentions, provider/fallback accounting, and unsupported-answer checks, plus shared pre-execution scope handling for private contact values and unsupported live/current requests. The reviewed **LOCAL** Hybrid + OpenAI run used a **24-question curated fixture**, Sentence Transformers (`all-MiniLM-L6-v2`, 384 dimensions), PostgreSQL + pgvector, `k=5`, no reranking, and structured `gpt-4o-mini` answers.
 
-| Strategy | Recall@5 | MRR | Expected source |
-|---|---:|---:|---:|
-| Semantic | 0.6607 | 0.5857 | 0.7857 |
-| Hybrid | 0.8393 | 0.7071 | 0.9286 |
-| Hybrid + reranking | 0.8214 | 0.7619 | 0.9286 |
-
-The historical application results also recorded four questions expected to abstain that were answered, plus one adversarial question routed to predefined analytics. Those failures remain documented in the [historical Issue 10 evaluation report](docs/evaluation-report.md); they are not presented as the current P0 result.
-
-### Corrected November 2026 P0 evaluation
-
-P0 corrected the semantics around structured `answer_status`, abstention recall, false-abstention rate, citation-free abstentions, provider/fallback accounting, and unsupported-answer checks. It also added shared pre-execution scope handling for private contact values and unsupported live/current requests. The latest reviewed **LOCAL** Hybrid + OpenAI profile used Sentence Transformers (`all-MiniLM-L6-v2`, 384 dimensions), PostgreSQL + pgvector, `k=5`, no reranking, and structured `gpt-4o-mini` answers.
-
-| Metric | LOCAL result | Sample |
+| Metric (Hybrid + OpenAI, local) | Result | Sample |
 |---|---:|---:|
 | Recall@5 | 83.93% | n=14 |
-| Abstention Recall | 100.00% | n=6 |
-| False Abstention Rate | 5.56% | n=18 |
-| Citation ID Validity | 92.86% | n=14 |
+| Abstention Recall | 6/6 (100.00%) | n=6 |
+| False Abstention Rate | 1/18 (5.56%) | n=18 |
+| Citation ID Validity | 13/14 (92.86%) | n=14 |
 | Unsupported Answers | 0/24 | n=24 |
 
-These are **LOCAL evaluation results**, not measurements of the Vercel/Render deployment, hosted latency, or hosted reliability. Citation ID validity checks whether cited identifiers match returned evidence; it does not establish factual answer accuracy or full semantic support.
+Retrieval strategies in the same local OpenAI run:
 
-The [P0 evaluation report](docs/evaluation-p0-report.md) preserves important profile-specific limitations. Its corrected offline deterministic regression accepts one additional conservative false abstention (`q004`) rather than weakening evidence sufficiency. Its 12-question holdout is explicitly non-blind and cannot support an independent-test claim. Manual review also found partial or nonresponsive answers despite valid citation IDs. See the [historical Issue 10 report](docs/evaluation-report.md) and [evaluation methodology](docs/evaluation-notes.md) for the separate historical, deterministic, real-local, and hosted boundaries.
+| Strategy | Recall@5 (n=14) |
+|---|---:|
+| Semantic | 73.21% |
+| Hybrid | 83.93% |
+| Hybrid + reranking | 82.14% |
+
+These are **LOCAL evaluation results**, not measurements of the Vercel/Render deployment. The hosted demo was not evaluated, and its configuration differs from the benchmark (see the [deployment guide](docs/deployment.md)). Citation ID validity checks whether cited identifiers match returned evidence; it does not establish factual answer accuracy or full semantic support.
+
+The report's assessment is a **conditional pass**. The benchmark is small and curated. Its corrected offline deterministic regression accepts one additional conservative false abstention (`q004`) rather than weakening evidence sufficiency. Its 12-question holdout is explicitly non-blind and cannot support an independent-test claim. Manual review also found partial or nonresponsive answers despite valid citation IDs. See the [evaluation methodology](docs/evaluation-notes.md) for the separate deterministic, real-local, and hosted boundaries.
 
 ## Key Capabilities
 
@@ -197,19 +193,19 @@ The default local semantic model may download weights on first use. For non-cont
 - Pinecone has real-SDK tests against fakes/mocks, but no successful live Pinecone smoke test is claimed.
 - The Render API uses the paid `0.5c-512mb` plan rather than a sleeping Free instance, but the Vercel/Render demo remains non-production and makes no continuous availability or response-time claim. It provides no production authentication, authorization, HA, autoscaling, disaster recovery, rate limiting, hosted/production monitoring, retention guarantee, or SLA.
 - Bounded LangGraph is not an autonomous agent. Next.js is the product UI; Streamlit remains the engineering, validation, and debugging interface.
-- The evaluation fixture is small, curated, and locally measured. Its Sentence Transformers + OpenAI metrics are not hosted results and do not establish production answer quality, reliability, latency, or statistical significance.
-- The historical August report retains its original abstention/routing failures. The corrected P0 report separately retains the conservative offline deterministic `q004` refusal, a non-blind holdout, and manual-review cases where valid citation IDs did not guarantee a fully supported answer.
+- The evaluation benchmark is a small curated fixture (24 questions, 14 retrieval-eligible), measured locally. Its Sentence Transformers + OpenAI metrics do not establish production answer quality, reliability, latency, or statistical significance.
+- The hosted demo was not evaluated. It uses deterministic 1536-dimensional embeddings in Neon rather than the benchmark's Sentence Transformers embeddings, so no published metric describes hosted behavior.
+- The P0 evaluation is a conditional pass: it retains the conservative offline deterministic `q004` refusal, its holdout is non-blind, and manual review found cases where valid citation IDs did not guarantee a fully supported answer.
 
 ## Deep-Dive Documentation
 
-- [Solution Report (PDF)](./CivicLens_RAG_Solution_Report.pdf)
 - [Architecture](docs/architecture.md) — component boundaries, data flow, orchestration, observability, and deployment architecture
 - [RAG design](docs/rag-design.md) — ingestion, embeddings, vector providers, hybrid retrieval, grounding, citations, and operations
 - [Data sources](docs/data-sources.md) — curated inventory, official provenance, manifest rules, and scope
-- [P0 evaluation report](docs/evaluation-p0-report.md) — corrected November 2026 metrics, real-local/OpenAI profiles, manual-review boundary, and remaining tradeoffs
-- [Historical Issue 10 evaluation report](docs/evaluation-report.md) — approved August 2026 baseline and original failed cases
+- [P0 evaluation report](docs/evaluation-p0-report.md) — November 2026 metrics, real-local/OpenAI profiles, manual-review boundary, and remaining tradeoffs
 - [Evaluation methodology](docs/evaluation-notes.md) — fixture, metrics, denominators, profiles, and commands
-- [Deployment proof](docs/deployment.md) — dated Render/Vercel evidence, reproduction notes, costs, and teardown limitations
+- [Deployment guide](docs/deployment.md) — current Render/Vercel/Neon configuration, hosted-versus-benchmark differences, dated smoke evidence, and teardown
+- [Earlier evaluation (August 2026, superseded metric definitions)](docs/evaluation-report.md) — the [August 2026 Solution Report (PDF)](./CivicLens_RAG_Solution_Report.pdf) uses the same superseded metrics
 - [Frontend setup](frontend/README.md) — local Next.js workflow, validated Evaluation Proof artifact, direct API boundary, quality commands, and Vercel configuration order
 - [Framework ADR](docs/adr/001-rag-framework-selection.md) — LangChain Core versus LlamaIndex Core decision
 - [Configuration](.env.example) — default and optional server-side settings
