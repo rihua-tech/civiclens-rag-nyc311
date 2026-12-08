@@ -9,6 +9,7 @@ import {
   MAX_QUESTION_LENGTH,
   askCivicLens,
 } from "@/lib/api-client";
+import { InlineCodeText } from "@/components/inline-code-text";
 
 const EXAMPLE_QUESTIONS = [
   "What does complaint_type mean?",
@@ -386,7 +387,7 @@ export function CivicLensExperience({
 
               <div className="answer-copy">
                 <span className="content-label">Answer</span>
-                <p>{response.answer}</p>
+                <p><InlineCodeText text={response.answer} /></p>
               </div>
 
               {response.confidence_note && (
@@ -428,9 +429,9 @@ export function CivicLensExperience({
                           </span>
                           <span>Validated by backend</span>
                         </div>
-                        <h4>{source.source_name}</h4>
+                        <h4><InlineCodeText text={source.source_name} /></h4>
                         {source.section_title && (
-                          <p className="section-title">{source.section_title}</p>
+                          <p className="section-title"><InlineCodeText text={source.section_title} /></p>
                         )}
                         <code>{source.source_path}</code>
                         <details>

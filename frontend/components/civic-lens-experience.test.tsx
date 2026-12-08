@@ -54,6 +54,43 @@ describe("CivicLensExperience", () => {
     expect(screen.getAllByText("Validated by backend")).toHaveLength(2);
   });
 
+  it("renders backtick spans as inline code in the answer and citation titles", async () => {
+    const user = userEvent.setup();
+    const response = {
+      ...RAG_RESPONSE,
+      answer: "`complaint_type` is the broad first level [1]; see `agency` and `agency_name` [2].",
+      sources: [
+        {
+          ...RAG_RESPONSE.sources[0],
+          section_title: "Problem / Complaint Type (`complaint_type`)",
+          citation_number: 1,
+        },
+      ],
+    };
+    const askQuestion = vi.fn(async () => response);
+    const { container } = render(<CivicLensExperience askQuestion={askQuestion} />);
+
+    await enterQuestion(user, "What does complaint_type mean?");
+    await user.click(screen.getByRole("button", { name: "Ask CivicLens" }));
+    await screen.findByRole("heading", { name: "Grounded RAG" });
+
+    const answer = container.querySelector(".answer-copy p");
+    expect(answer).not.toBeNull();
+    expect(
+      Array.from(answer!.querySelectorAll("code.inline-code"), (node) => node.textContent),
+    ).toEqual(["complaint_type", "agency", "agency_name"]);
+    expect(answer!.textContent).toBe(
+      "complaint_type is the broad first level [1]; see agency and agency_name [2].",
+    );
+    expect(answer!.textContent).not.toContain("`");
+
+    const sectionTitle = container.querySelector(".source-card .section-title");
+    expect(sectionTitle?.textContent).toBe("Problem / Complaint Type (complaint_type)");
+    expect(sectionTitle?.querySelector("code.inline-code")?.textContent).toBe("complaint_type");
+    expect(screen.getByText("Citation 1")).toBeVisible();
+    expect(askQuestion).toHaveBeenCalledWith("What does complaint_type mean?");
+  });
+
   it("renders an answered analytics response only through public answer fields", async () => {
     const user = userEvent.setup();
     const askQuestion = vi.fn(async () => ({

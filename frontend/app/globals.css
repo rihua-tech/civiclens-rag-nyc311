@@ -823,6 +823,22 @@ textarea::placeholder {
   font-size: 0.68rem;
 }
 
+/* Backtick spans in answers and citation titles; inline-only so line boxes do not change. */
+.inline-code,
+.source-card .inline-code {
+  display: inline;
+  padding: 0 0.28em;
+  border-radius: 4px;
+  color: var(--ink-deep);
+  background: var(--teal-pale);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.86em;
+  line-height: inherit;
+  overflow-wrap: anywhere;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
 details {
   margin-top: 12px;
   color: var(--muted);
